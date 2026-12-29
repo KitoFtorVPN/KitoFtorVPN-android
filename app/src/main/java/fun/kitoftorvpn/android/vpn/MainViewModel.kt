@@ -184,7 +184,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val ctx = getApplication<Application>()
         viewModelScope.launch {
             // Если VPN включён — опускаем перед удалением.
-            if (VpnRepository.state.value == VpnState.ON) {
+            if (VpnRepository.state.value != VpnState.OFF) {
                 VpnRepository.disconnect()
             }
             ConfigStore.deleteConfig(ctx)
