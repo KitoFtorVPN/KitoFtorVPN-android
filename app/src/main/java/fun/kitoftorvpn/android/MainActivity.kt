@@ -24,6 +24,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -31,7 +32,6 @@ import androidx.navigation.compose.rememberNavController
 import `fun`.kitoftorvpn.android.BuildConfig
 import `fun`.kitoftorvpn.android.storage.ConfigStore
 import `fun`.kitoftorvpn.android.ui.screens.AppExclusionScreen
-import `fun`.kitoftorvpn.android.ui.screens.FaqScreen
 import `fun`.kitoftorvpn.android.ui.screens.MainScreen
 import `fun`.kitoftorvpn.android.ui.screens.SettingsScreen
 import `fun`.kitoftorvpn.android.ui.screens.WhitelistScreen
@@ -51,7 +51,22 @@ private object Routes {
     const val SETTINGS = "settings"
     const val WHITELIST = "whitelist"
     const val APP_EXCLUSIONS = "app_exclusions"
-    const val FAQ = "faq"
+}
+
+/** Переход только если текущий экран полностью показан — защита от быстрых повторных нажатий. */
+private fun NavHostController.safeNavigate(route: String) {
+    if (currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED) {
+        navigate(route) { launchSingleTop = true }
+    }
+}
+
+/** Возврат назад: не чаще одного раза на экран и никогда не убирает главный экран. */
+private fun NavHostController.safePopBack() {
+    if (currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED &&
+        previousBackStackEntry != null
+    ) {
+        popBackStack()
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -150,29 +165,24 @@ private fun AppNavHost(
         composable(Routes.MAIN) {
             MainScreen(
                 appVersion = APP_VERSION,
-                onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                onOpenFaq = { navController.navigate(Routes.FAQ) },
+                onOpenSettings = { navController.safeNavigate(Routes.SETTINGS) },
             )
         }
 
         composable(Routes.SETTINGS) {
             SettingsScreen(
                 appVersion = APP_VERSION,
-                onBack = { navController.popBackStack() },
-                onOpenWhitelist = { navController.navigate(Routes.WHITELIST) },
-                onOpenAppExclusions = { navController.navigate(Routes.APP_EXCLUSIONS) }
+                onBack = { navController.safePopBack() },
+                onOpenWhitelist = { navController.safeNavigate(Routes.WHITELIST) },
+                onOpenAppExclusions = { navController.safeNavigate(Routes.APP_EXCLUSIONS) }
             )
-        }
-
-        composable(Routes.FAQ) {
-            FaqScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Routes.WHITELIST) {
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
             WhitelistScreen(
-                onBack = { navController.popBackStack() },
+                onBack = { navController.safePopBack() },
                 onSaved = { entries ->
                     // После сохранения — если VPN активен, переподключаем с новым whitelist.
                     scope.launch {
@@ -192,7 +202,7 @@ private fun AppNavHost(
                             }
                         }
                     }
-                    navController.popBackStack()
+                    navController.safePopBack()
                 }
             )
         }
@@ -201,7 +211,7 @@ private fun AppNavHost(
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
             AppExclusionScreen(
-                onBack = { navController.popBackStack() },
+                onBack = { navController.safePopBack() },
                 onChanged = {
                     // Если VPN активен — переподключаем с новыми исключениями.
                     scope.launch {
