@@ -61,8 +61,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import `fun`.kitoftorvpn.android.ui.theme.Accent
@@ -85,6 +83,7 @@ import `fun`.kitoftorvpn.android.ui.theme.WarningBg05
 import `fun`.kitoftorvpn.android.vpn.MainViewModel
 import `fun`.kitoftorvpn.android.vpn.VpnState as RepoVpnState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 enum class VpnUiState { OFF, CONNECTING, ON }
 
@@ -92,7 +91,6 @@ enum class VpnUiState { OFF, CONNECTING, ON }
 fun MainScreen(
     appVersion: String = "1.0",
     onOpenSettings: () -> Unit = {},
-    onOpenFaq: () -> Unit = {},
 ) {
     val activity = LocalContext.current as androidx.activity.ComponentActivity
     val vm: MainViewModel = viewModel(viewModelStoreOwner = activity)
@@ -192,7 +190,7 @@ fun MainScreen(
         hasConfig = hasConfig,
         appVersion = appVersion,
         onToggleVpn = {
-            if (uiState == VpnUiState.ON) {
+            if (uiState == VpnUiState.ON || uiState == VpnUiState.CONNECTING) {
                 vm.disconnect()
             } else if (uiState == VpnUiState.OFF) {
                 val prep: Intent? = VpnService.prepare(context)
@@ -207,7 +205,6 @@ fun MainScreen(
         onDeleteConfig = { vm.deleteConfig() },
         onDismissImportMessage = { vm.clearImportMessage() },
         onOpenSettings = onOpenSettings,
-        onOpenFaq = onOpenFaq,
     )
 }
 
@@ -231,10 +228,7 @@ fun MainScreenStateless(
     onDeleteConfig: () -> Unit,
     onDismissImportMessage: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenFaq: () -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
-
     // ─── Отслеживаем только нажатия кнопки, не холодный старт ─────
     var ipReady by remember { mutableStateOf(true) }
     var disconnectIpReady by remember { mutableStateOf(true) }
@@ -251,10 +245,6 @@ fun MainScreenStateless(
         // Реальный переход CONNECTING → ON (пользователь подключился)
         if (prev == VpnUiState.CONNECTING && vpnState == VpnUiState.ON) {
             ipReady = false
-        }
-        // Реальный переход ON → OFF (пользователь отключился)
-        if (prev == VpnUiState.ON && vpnState == VpnUiState.OFF) {
-            disconnectIpReady = false
         }
         // Реальный переход OFF → CONNECTING (нажал подключить)
         if (prev == VpnUiState.OFF && vpnState == VpnUiState.CONNECTING) {
@@ -329,23 +319,7 @@ fun MainScreenStateless(
                 Box(
                     modifier = Modifier.align(Alignment.CenterStart)
                 ) {
-                    MenuButton(onClick = { menuOpen = !menuOpen })
-                    if (menuOpen) {
-                        Popup(
-                            alignment = Alignment.TopStart,
-                            offset = androidx.compose.ui.unit.IntOffset(
-                                x = 0,
-                                y = with(androidx.compose.ui.platform.LocalDensity.current) { 52.dp.roundToPx() }
-                            ),
-                            properties = PopupProperties(focusable = true),
-                            onDismissRequest = { menuOpen = false }
-                        ) {
-                            DropdownContent(
-                                onOpenFaq = { menuOpen = false; onOpenFaq() },
-                                onOpenSettings = { menuOpen = false; onOpenSettings() },
-                            )
-                        }
-                    }
+                    SettingsButton(onClick = onOpenSettings)
                 }
             }
 
@@ -362,7 +336,7 @@ fun MainScreenStateless(
                         state = visualVpnState,
                         timerSeconds = timerSeconds,
                         errorText = errorText,
-                        onToggle = onToggleVpn,
+                        onToggle = { if (!(vpnState == VpnUiState.OFF && !disconnectIpReady)) onToggleVpn() },
                         onDismissError = onDismissError,
                     )
                 }
@@ -576,7 +550,6 @@ private fun PowerButton(state: VpnUiState, onClick: () -> Unit) {
                 .clickable(
                     interactionSource = interaction,
                     indication = ripple(bounded = false, radius = 95.dp, color = TextMuted),
-                    enabled = state != VpnUiState.CONNECTING,
                     onClick = onClick
                 ),
             contentAlignment = Alignment.Center
@@ -712,16 +685,15 @@ internal fun ImportToast(
     }
 }
 
-// ─── Menu ────────────────────────────────────────────────
+// ─── Кнопка настроек ─────────────────────────────────────
 
 @Composable
-private fun MenuButton(onClick: () -> Unit) {
+private fun SettingsButton(onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(30.dp)
             .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, Border, RoundedCornerShape(12.dp))
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(color = TextDim, bounded = true),
@@ -729,64 +701,10 @@ private fun MenuButton(onClick: () -> Unit) {
             ),
         contentAlignment = Alignment.Center
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            repeat(3) {
-                Box(
-                    modifier = Modifier
-                        .width(20.dp)
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(1.dp))
-                        .background(TextDim)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DropdownContent(
-    onOpenFaq: () -> Unit,
-    onOpenSettings: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .width(260.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Surface)
-            .border(1.dp, Border, RoundedCornerShape(12.dp))
-            .padding(6.dp)
-    ) {
-        MenuItem(text = "Помощь", icon = helpVector(TextDim), onClick = onOpenFaq)
-        MenuItem(text = "Настройки", icon = settingsVector(TextDim), onClick = onOpenSettings)
-    }
-}
-
-@Composable
-private fun MenuItem(
-    text: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    danger: Boolean = false
-) {
-    val interaction = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(
-                interactionSource = interaction,
-                indication = ripple(color = if (danger) Danger else TextMain),
-                onClick = onClick
-            )
-            .padding(horizontal = 14.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Image(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text,
-            fontSize = 16.sp,
-            color = if (danger) Danger else TextDim
+        Image(
+            imageVector = gearVector(TextDim),
+            contentDescription = "Настройки",
+            modifier = Modifier.size(30.dp)
         )
     }
 }
@@ -808,24 +726,42 @@ private fun BottomIpCard(vpnState: VpnUiState, onIpReady: () -> Unit = {}, onDis
     var currentIp by remember { mutableStateOf(initialIp) }
     var isVpnIp by remember { mutableStateOf(initialIsVpn) }
 
+    var firstRun by remember { mutableStateOf(true) }
+
     LaunchedEffect(vpnState) {
         if (vpnState == VpnUiState.CONNECTING) return@LaunchedEffect
-        kotlinx.coroutines.delay(if (vpnState == VpnUiState.ON) 1500L else 500L)
-        try {
-            val url = java.net.URL("https://api.ipify.org")
-            val ip = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                url.readText().trim()
+        val wasFirst = firstRun
+        firstRun = false
+
+        if (vpnState == VpnUiState.OFF) {
+            if (!wasFirst) {
+                currentIp = "..."
+                isVpnIp = false
             }
+            // Ждём, пока туннель реально остановится, иначе узнаем не родной IP.
+            `fun`.kitoftorvpn.android.vpn.VpnRepository.tunnelStopping
+                .first { stopping -> !stopping }
+        }
+
+        kotlinx.coroutines.delay(if (vpnState == VpnUiState.ON) 1500L else 500L)
+
+        val attempts = if (vpnState == VpnUiState.ON) 2 else 3
+        var ip: String? = null
+        for (i in 0 until attempts) {
+            ip = fetchPublicIp()
+            if (ip != null) break
+            if (i < attempts - 1) kotlinx.coroutines.delay(800L)
+        }
+
+        if (ip != null) {
             currentIp = ip
             isVpnIp = vpnState == VpnUiState.ON
             `fun`.kitoftorvpn.android.settings.AppPreferences.saveIpState(context, ip, vpnState == VpnUiState.ON)
-            if (vpnState == VpnUiState.ON) onIpReady()
-            if (vpnState == VpnUiState.OFF) onDisconnectIpReady()
-        } catch (_: Exception) {
+        } else {
             currentIp = "—"
-            if (vpnState == VpnUiState.ON) onIpReady()
-            if (vpnState == VpnUiState.OFF) onDisconnectIpReady()
         }
+        if (vpnState == VpnUiState.ON) onIpReady()
+        if (vpnState == VpnUiState.OFF) onDisconnectIpReady()
     }
 
     val flag = if (isVpnIp) "\uD83C\uDDF3\uD83C\uDDF1" else "\uD83C\uDDF7\uD83C\uDDFA"
@@ -850,6 +786,23 @@ private fun BottomIpCard(vpnState: VpnUiState, onIpReady: () -> Unit = {}, onDis
         }
     }
 }
+
+/** Внешний IP с короткими таймаутами, чтобы не висеть, если сеть ещё не готова. */
+private suspend fun fetchPublicIp(): String? =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        var conn: java.net.HttpURLConnection? = null
+        try {
+            conn = (java.net.URL("https://api.ipify.org").openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 4000
+                readTimeout = 4000
+            }
+            conn.inputStream.bufferedReader().use { it.readText() }.trim().ifBlank { null }
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
 
 @Composable
 private fun BottomStatusCard(vpnState: VpnUiState, timerSeconds: Long, isDisconnecting: Boolean = false) {
@@ -958,29 +911,26 @@ private fun trashVector(color: androidx.compose.ui.graphics.Color): ImageVector 
         lineTo(5f, 6f)
     }.build()
 
-private fun settingsVector(color: androidx.compose.ui.graphics.Color): ImageVector =
+private fun gearVector(color: androidx.compose.ui.graphics.Color): ImageVector =
     ImageVector.Builder(
         name = "Gear", defaultWidth = 24.dp, defaultHeight = 24.dp,
         viewportWidth = 24f, viewportHeight = 24f
-    ).path(
-        stroke = SolidColor(color),
-        strokeLineWidth = 2f,
-        strokeLineCap = StrokeCap.Round,
-        strokeLineJoin = StrokeJoin.Round,
-    ) {
-        moveTo(15f, 12f)
-        arcToRelative(3f, 3f, 0f, true, true, -6f, 0f)
-        arcToRelative(3f, 3f, 0f, true, true, 6f, 0f)
-        close()
-        moveTo(12f, 2f); verticalLineTo(5f)
-        moveTo(12f, 19f); verticalLineTo(22f)
-        moveTo(2f, 12f); horizontalLineTo(5f)
-        moveTo(19f, 12f); horizontalLineTo(22f)
-        moveTo(4.93f, 4.93f); lineTo(7.05f, 7.05f)
-        moveTo(16.95f, 16.95f); lineTo(19.07f, 19.07f)
-        moveTo(4.93f, 19.07f); lineTo(7.05f, 16.95f)
-        moveTo(16.95f, 7.05f); lineTo(19.07f, 4.93f)
-    }.build()
+    ).addPath(
+        pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+            "M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58" +
+            "c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96" +
+            "c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84" +
+            "c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33" +
+            "c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58" +
+            "C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61" +
+            "l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54" +
+            "c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54" +
+            "c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32" +
+            "c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94z" +
+            "M12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z"
+        ).toNodes(),
+        fill = SolidColor(color),
+    ).build()
 
 private fun loginVector(color: androidx.compose.ui.graphics.Color): ImageVector =
     ImageVector.Builder(
@@ -1033,28 +983,6 @@ private fun checkVector(color: androidx.compose.ui.graphics.Color): ImageVector 
         strokeLineJoin = StrokeJoin.Round,
     ) {
         moveTo(20f, 6f); lineTo(9f, 17f); lineTo(4f, 12f)
-    }.build()
-
-private fun helpVector(color: androidx.compose.ui.graphics.Color): ImageVector =
-    ImageVector.Builder(
-        name = "Help", defaultWidth = 24.dp, defaultHeight = 24.dp,
-        viewportWidth = 24f, viewportHeight = 24f
-    ).path(
-        stroke = SolidColor(color),
-        strokeLineWidth = 2f,
-        strokeLineCap = StrokeCap.Round,
-        strokeLineJoin = StrokeJoin.Round,
-    ) {
-        // Круг
-        moveTo(12f, 2f)
-        arcToRelative(10f, 10f, 0f, true, true, 0.001f, 0f)
-        close()
-        // Знак вопроса (упрощённо)
-        moveTo(9.5f, 9f)
-        arcToRelative(2.5f, 2.5f, 0f, true, true, 4.5f, 1.5f)
-        lineTo(12f, 13f)
-        moveTo(12f, 17.5f)
-        lineTo(12.01f, 17.5f)
     }.build()
 
 // ─── Helpers ────────────────────────────────────────────
